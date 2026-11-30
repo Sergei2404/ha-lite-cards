@@ -1,0 +1,83 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>svitlo-lite-card — тест без HA</title>
+<style>
+  :root { --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b; --divider-color: rgba(255,255,255,0.12); }
+  body { background: #111; color: #ddd; font-family: Roboto, -apple-system, sans-serif; margin: 16px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 16px; font-size: 14px; }
+  .controls fieldset { border: 1px solid #333; border-radius: 10px; padding: 6px 10px; margin: 0; }
+  .controls legend { color: #888; font-size: 12px; padding: 0 4px; }
+  .controls button { background: #222; color: #ddd; border: 1px solid #444; border-radius: 8px; padding: 5px 10px; cursor: pointer; }
+  .controls button.active { background: #3b6e34; border-color: #3b6e34; color: #fff; }
+  #slot { width: 420px; max-width: 100%; }
+</style>
+<script>
+  // Мінімальна заміна ha-card і ha-icon для перевірки поза HA
+  customElements.define('ha-card', class extends HTMLElement {
+    connectedCallback() { Object.assign(this.style, { display: 'block', background: '#1c1c1c', borderRadius: '16px', border: '1px solid #2a2a2a' }); }
+  });
+  customElements.define('ha-icon', class extends HTMLElement {
+    connectedCallback() { this.textContent = '💡'; this.style.fontSize = '22px'; }
+  });
+</script>
+<script src="../dist/ha-lite-cards.js"></script>
+</head>
+<body>
+<div class="controls">
+  <fieldset><legend>Стан мережі</legend>
+    <button data-k="grid" data-v="on">Є світло</button><button data-k="grid" data-v="off">Немає світла</button>
+  </fieldset>
+  <fieldset><legend>Графік на завтра</legend>
+    <button data-k="tomorrow" data-v="yes">Є</button><button data-k="tomorrow" data-v="no">Ще немає</button>
+  </fieldset>
+  <fieldset><legend>Ширина картки</legend>
+    <button data-k="width" data-v="320">320</button><button data-k="width" data-v="420">420</button><button data-k="width" data-v="560">560</button>
+  </fieldset>
+  <fieldset><legend>Зміна стану була</legend>
+    <button data-k="ago" data-v="15">15 хв тому</button><button data-k="ago" data-v="88">1 год 28 хв тому</button>
+  </fieldset>
+</div>
+<div id="slot"></div>
+<script>
+  const state = { grid: 'on', tomorrow: 'no', width: '420', ago: '15' };
+
+  function fill(ranges) { // [[startSlot, endSlot, state], ...] — слот = пів години
+    const a = Array(48).fill('on');
+    ranges.forEach(([s, e, st]) => { for (let i = s; i < e; i++) a[i] = st; });
+    return a;
+  }
+  const today = fill([[16, 18, 'off'], [26, 33, 'off'], [45, 48, 'off']]);
+  const tomorrow = fill([[0, 2, 'off'], [12, 19, 'off'], [33, 40, 'off']]);
+
+  const card = document.createElement('svitlo-lite-card');
+  card.setConfig({ entity: 'sensor.svitlo_kyiv_1_1_electricity', title: 'Світло',
+    status_entity: 'binary_sensor.grid_present', since_entity: 'input_datetime.grid_last_change' });
+  document.getElementById('slot').appendChild(card);
+
+  function render() {
+    const since = new Date(Date.now() - Number(state.ago) * 60000);
+    const p = n => String(n).padStart(2, '0');
+    const stamp = String(Date.now());
+    card.hass = {
+      config: { time_zone: 'Europe/Kyiv' },
+      states: {
+        'sensor.svitlo_kyiv_1_1_electricity': { state: 'Grid ON', last_updated: stamp, attributes: {
+          today_48half: today, tomorrow_48half: state.tomorrow === 'yes' ? tomorrow : [],
+          today_outage_hours: today.filter(s => s === 'off').length / 2,
+          tomorrow_outage_hours: state.tomorrow === 'yes' ? tomorrow.filter(s => s === 'off').length / 2 : null } },
+        'binary_sensor.grid_present': { state: state.grid, last_updated: stamp, last_changed: since.toISOString() },
+        'input_datetime.grid_last_change': { last_updated: stamp,
+          state: `${since.getFullYear()}-${p(since.getMonth() + 1)}-${p(since.getDate())} ${p(since.getHours())}:${p(since.getMinutes())}:00` }
+      }
+    };
+    document.getElementById('slot').style.width = state.width + 'px';
+    document.querySelectorAll('.controls button').forEach(b => b.classList.toggle('active', state[b.dataset.k] === b.dataset.v));
+  }
+  document.querySelectorAll('.controls button').forEach(b => b.addEventListener('click', () => { state[b.dataset.k] = b.dataset.v; render(); }));
+  render();
+</script>
+</body>
+</html>

@@ -1,0 +1,65 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>ha-lite-cards — вітрина</title>
+<style>
+  :root { --primary-text-color: #e1e1e1; --secondary-text-color: #9b9b9b; --divider-color: rgba(255,255,255,0.12); }
+  body { background: #111; margin: 0; padding: 16px; font-family: -apple-system, Roboto, sans-serif; }
+  .row { display: flex; gap: 10px; align-items: flex-start; }
+  .tile { width: 150px; height: 120px; }
+  .wide { width: 420px; }
+</style>
+<script>
+  customElements.define('ha-card', class extends HTMLElement {
+    connectedCallback() {
+      if (this.getRootNode().host && this.getRootNode().host.localName === 'svitlo-lite-card') {
+        Object.assign(this.style, { display: 'block', background: '#1c1c1c', borderRadius: '16px', border: '1px solid #2a2a2a' });
+      } else this.style.display = 'block';
+    }
+  });
+  customElements.define('ha-icon', class extends HTMLElement { connectedCallback() { this.textContent = '💡'; this.style.fontSize = '22px'; } });
+</script>
+<script src="../dist/ha-lite-cards.js"></script>
+</head>
+<body>
+<div class="row" id="tiles"></div>
+<div class="row" style="margin-top:10px"><div class="wide" id="full"></div></div>
+<script>
+  const E = 'sensor.svitlo_electricity', G = 'binary_sensor.grid_present', S = 'input_datetime.grid_last_change';
+  const SOC = 'sensor.battery_soc', PW = 'sensor.battery_power';
+  const p2 = n => String(n).padStart(2, '0');
+  const d = new Date(), idx = d.getHours() * 2 + (d.getMinutes() >= 30 ? 1 : 0);
+  function schedule(nowOn) {
+    const a = Array(48).fill('on');
+    const off = (s, e) => { for (let i = Math.max(0, s); i < Math.min(48, e); i++) a[i] = 'off'; };
+    off(idx - 20, idx - 16); off(idx + 9, idx + 13);
+    if (nowOn) off(idx + 3, idx + 6); else off(idx - 2, idx + 2);
+    return a;
+  }
+  const tomorrow = Array(48).fill('on').map((s, i) => (i >= 12 && i < 19) || (i >= 33 && i < 40) ? 'off' : s);
+  function hass(grid, ago, soc, pw) {
+    const since = new Date(Date.now() - ago * 60000), sch = schedule(grid === 'on');
+    return { config: { time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone }, states: {
+      [E]: { state: 'x', last_updated: '1', attributes: { today_48half: sch, tomorrow_48half: tomorrow,
+        today_outage_hours: sch.filter(s => s === 'off').length / 2, tomorrow_outage_hours: 7 } },
+      [G]: { state: grid, last_updated: '1', last_changed: since.toISOString() },
+      [S]: { last_updated: '1', state: `${since.getFullYear()}-${p2(since.getMonth() + 1)}-${p2(since.getDate())} ${p2(since.getHours())}:${p2(since.getMinutes())}:00` },
+      [SOC]: { state: String(soc) }, [PW]: { state: String(pw) } } };
+  }
+  function add(parent, type, cls, config, h) {
+    const box = document.createElement('div'); box.className = cls;
+    const c = document.createElement(type); c.setConfig(config); box.appendChild(c); parent.appendChild(box); c.hass = h;
+  }
+  const t = document.getElementById('tiles');
+  const outage = { entity: E, name: 'Світло', status_entity: G, since_entity: S };
+  const battery = { entity: SOC, power_entity: PW, name: 'Батарея' };
+  add(t, 'battery-tile-card', 'tile', battery, hass('on', 55, 54, 1960));
+  add(t, 'outage-tile-card', 'tile', outage, hass('on', 55, 54, 1960));
+  add(t, 'battery-tile-card', 'tile', battery, hass('off', 88, 72, -230));
+  add(t, 'outage-tile-card', 'tile', outage, hass('off', 88, 72, -230));
+  add(document.getElementById('full'), 'svitlo-lite-card', 'wide',
+    { entity: E, title: 'Світло', status_entity: G, since_entity: S, show_tomorrow: true }, hass('on', 55, 54, 1960));
+</script>
+</body>
+</html>

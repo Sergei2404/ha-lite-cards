@@ -1,0 +1,80 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>battery-tile-card — тест без HA</title>
+<style>
+  body { background: #111; color: #ccc; font-family: -apple-system, Roboto, sans-serif; margin: 16px; }
+  h3 { font-size: 13px; font-weight: 600; color: #888; margin: 18px 0 8px; }
+  .row { display: flex; flex-wrap: wrap; gap: 22px 8px; align-items: flex-start; }
+  .cell { position: relative; }
+  .cell small { position: absolute; bottom: -16px; left: 2px; font-size: 10px; color: #666; }
+  .controls { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; font-size: 13px; margin-bottom: 10px; }
+  .controls input[type=range] { width: 180px; vertical-align: middle; }
+  .controls button { background: #222; color: #ddd; border: 1px solid #444; border-radius: 8px; padding: 4px 9px; cursor: pointer; }
+  .controls button.active { background: #34c759; border-color: #34c759; color: #000; }
+</style>
+<script>
+  // Мінімальна заміна ha-card для перевірки поза HA
+  customElements.define('ha-card', class extends HTMLElement {
+    connectedCallback() { this.style.display = 'block'; }
+  });
+</script>
+<script src="../dist/ha-lite-cards.js"></script>
+</head>
+<body>
+<h3>Інтерактивна</h3>
+<div class="controls">
+  <label>Заряд <input id="soc" type="range" min="0" max="100" value="54"> <b id="socv"></b> %</label>
+  <label>Потужність <input id="pw" type="range" min="-2500" max="2500" step="10" value="1960"> <b id="pwv"></b> Вт</label>
+  <span>Розмір:
+    <button data-size="150x120">2×2 на планшеті</button><button data-size="150x184">2×3</button><button data-size="200x200">200</button><button data-size="260x260">260</button>
+  </span>
+</div>
+<div class="row"><div class="cell" id="live"></div></div>
+
+<h3>Стани (розмір 2×2 на планшеті ≈ 150×120 px)</h3>
+<div class="row" id="states"></div>
+
+<h3>Квадрати різного розміру</h3>
+<div class="row" id="sizes"></div>
+
+<script>
+  const SOC = 'sensor.battery_soc', PW = 'sensor.battery_power';
+  function mk(parent, w, h, soc, pw, label) {
+    const cell = document.createElement('div');
+    cell.className = 'cell';
+    cell.style.width = w + 'px';
+    cell.style.height = h + 'px';
+    const card = document.createElement('battery-tile-card');
+    card.setConfig({ entity: SOC, power_entity: PW, name: 'Батарея' });
+    cell.appendChild(card);
+    if (label) { const s = document.createElement('small'); s.textContent = label; cell.appendChild(s); }
+    parent.appendChild(cell);
+    card.hass = { states: { [SOC]: { state: String(soc) }, [PW]: { state: String(pw) } } };
+    return { cell, card };
+  }
+
+  [[54, 1960, 'заряд'], [98, 340, 'дозаряд'], [72, -230, 'розряд'], [12, -410, 'низький'], [100, 0, 'заряджено'], [63, 0, 'спокій']]
+    .forEach(([s, p, l]) => mk(document.getElementById('states'), 150, 120, s, p, l));
+  [[120, 72, 1960], [180, 100, 0], [240, 38, -520]].forEach(([sz, s, p]) => mk(document.getElementById('sizes'), sz, sz, s, p, sz + '×' + sz));
+
+  const live = mk(document.getElementById('live'), 200, 200, 54, 1960);
+  const soc = document.getElementById('soc'), pw = document.getElementById('pw');
+  function upd() {
+    document.getElementById('socv').textContent = soc.value;
+    document.getElementById('pwv').textContent = pw.value;
+    live.card.hass = { states: { [SOC]: { state: soc.value }, [PW]: { state: pw.value } } };
+  }
+  soc.oninput = pw.oninput = upd;
+  document.querySelectorAll('[data-size]').forEach(b => b.onclick = () => {
+    const [w, h] = b.dataset.size.split('x');
+    live.cell.style.width = w + 'px'; live.cell.style.height = h + 'px';
+    document.querySelectorAll('[data-size]').forEach(x => x.classList.toggle('active', x === b));
+  });
+  document.querySelector('[data-size="200x200"]').classList.add('active');
+  upd();
+</script>
+</body>
+</html>

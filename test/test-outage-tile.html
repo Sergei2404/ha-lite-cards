@@ -1,0 +1,110 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>outage-tile-card — тест без HA</title>
+<style>
+  body { background: #111; color: #ccc; font-family: -apple-system, Roboto, sans-serif; margin: 16px; }
+  h3 { font-size: 13px; font-weight: 600; color: #888; margin: 18px 0 8px; }
+  .row { display: flex; flex-wrap: wrap; gap: 24px 8px; align-items: flex-start; }
+  .cell { position: relative; }
+  .cell small { position: absolute; bottom: -17px; left: 2px; font-size: 10px; color: #666; white-space: nowrap; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 13px; }
+  .controls fieldset { border: 1px solid #333; border-radius: 10px; padding: 5px 9px; margin: 0; }
+  .controls legend { color: #888; font-size: 11px; padding: 0 4px; }
+  .controls button { background: #222; color: #ddd; border: 1px solid #444; border-radius: 8px; padding: 4px 9px; cursor: pointer; }
+  .controls button.active { background: #ffcc00; border-color: #ffcc00; color: #000; }
+</style>
+<script>
+  customElements.define('ha-card', class extends HTMLElement { connectedCallback() { this.style.display = 'block'; } });
+</script>
+<script src="../dist/ha-lite-cards.js"></script>
+</head>
+<body>
+<h3>Інтерактивна</h3>
+<div class="controls">
+  <fieldset><legend>Світло зараз</legend><button data-k="grid" data-v="on">Є</button><button data-k="grid" data-v="off">Немає</button></fieldset>
+  <fieldset><legend>Графік</legend><button data-k="sched" data-v="normal">Звичайний</button><button data-k="sched" data-v="none">Немає графіка</button></fieldset>
+  <fieldset><legend>Завтра</legend><button data-k="tm" data-v="yes">Показати</button><button data-k="tm" data-v="no">Не показувати</button></fieldset>
+  <fieldset><legend>Розмір</legend><button data-k="size" data-v="150x120">2×2</button><button data-k="size" data-v="150x184">2×3</button><button data-k="size" data-v="310x120">4×2</button><button data-k="size" data-v="200x200">200</button></fieldset>
+</div>
+<div class="row" style="margin-top:12px"><div class="cell" id="live"></div><div class="cell" id="livebat"></div></div>
+
+<h3>Поруч із батареєю, 2×2 на планшеті (≈150×120)</h3>
+<div class="row" id="pairs"></div>
+
+<h3>Інші розміри</h3>
+<div class="row" id="sizes"></div>
+
+<script>
+  const E = 'sensor.svitlo_kyiv_1_1_electricity', G = 'binary_sensor.grid_present', S = 'input_datetime.grid_last_change';
+  const SOC = 'sensor.battery_soc', PW = 'sensor.battery_power';
+  const p2 = n => String(n).padStart(2, '0');
+
+  // графік відносно поточного часу, щоб «зараз» завжди потрапляв у потрібний стан
+  function schedule(nowOn) {
+    const d = new Date(), idx = d.getHours() * 2 + (d.getMinutes() >= 30 ? 1 : 0);
+    const a = Array(48).fill('on');
+    const off = (s, e) => { for (let i = Math.max(0, s); i < Math.min(48, e); i++) a[i] = 'off'; };
+    off(idx - 20, idx - 16); off(idx + 9, idx + 13);
+    if (nowOn) off(idx + 3, idx + 6); else off(idx - 2, idx + 2);
+    return a;
+  }
+  const tomorrow = Array(48).fill('on').map((s, i) => (i >= 12 && i < 19) || (i >= 33 && i < 40) ? 'off' : s);
+
+  function hassFor(o) {
+    const since = new Date(Date.now() - (o.ago || 55) * 60000);
+    return {
+      config: { time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+      states: {
+        [E]: { state: 'x', last_updated: String(Math.random()), attributes: {
+          today_48half: o.sched === 'none' ? [] : schedule(o.grid === 'on'), tomorrow_48half: tomorrow } },
+        [G]: { state: o.grid, last_updated: String(Math.random()), last_changed: since.toISOString() },
+        [S]: { last_updated: String(Math.random()),
+          state: `${since.getFullYear()}-${p2(since.getMonth() + 1)}-${p2(since.getDate())} ${p2(since.getHours())}:${p2(since.getMinutes())}:00` },
+        [SOC]: { state: String(o.soc || 76) }, [PW]: { state: String(o.pw === undefined ? -230 : o.pw) }
+      }
+    };
+  }
+  function mk(parent, type, w, h, o, label, extra) {
+    const cell = document.createElement('div');
+    cell.className = 'cell'; cell.style.width = w + 'px'; cell.style.height = h + 'px';
+    const card = document.createElement(type);
+    card.setConfig(type === 'outage-tile-card'
+      ? Object.assign({ entity: E, name: 'Світло', status_entity: G, since_entity: S }, extra || {})
+      : { entity: SOC, power_entity: PW, name: 'Батарея' });
+    cell.appendChild(card);
+    if (label) { const s = document.createElement('small'); s.textContent = label; cell.appendChild(s); }
+    parent.appendChild(cell);
+    card.hass = hassFor(o);
+    return { cell, card };
+  }
+
+  const pairs = document.getElementById('pairs');
+  mk(pairs, 'outage-tile-card', 150, 120, { grid: 'on', ago: 55 }, 'є світло');
+  mk(pairs, 'battery-tile-card', 150, 120, { soc: 54, pw: 1960 }, 'заряд');
+  mk(pairs, 'outage-tile-card', 150, 120, { grid: 'off', ago: 88 }, 'немає світла');
+  mk(pairs, 'battery-tile-card', 150, 120, { soc: 72, pw: -230 }, 'розряд');
+
+  const sizes = document.getElementById('sizes');
+  mk(sizes, 'outage-tile-card', 150, 184, { grid: 'on' }, '2×3');
+  mk(sizes, 'outage-tile-card', 310, 120, { grid: 'off', ago: 20 }, '4×2');
+  mk(sizes, 'outage-tile-card', 150, 184, { grid: 'on' }, '2×3, show_tomorrow', { show_tomorrow: true });
+  mk(sizes, 'outage-tile-card', 150, 120, { grid: 'on', sched: 'none' }, 'немає графіка');
+
+  const st = { grid: 'on', sched: 'normal', tm: 'no', size: '200x200' };
+  const live = mk(document.getElementById('live'), 'outage-tile-card', 200, 200, st);
+  const livebat = mk(document.getElementById('livebat'), 'battery-tile-card', 200, 200, { soc: 54, pw: 1960 });
+  function upd() {
+    live.card.setConfig({ entity: E, name: 'Світло', status_entity: G, since_entity: S, show_tomorrow: st.tm === 'yes' });
+    live.card.hass = hassFor(st);
+    const [w, h] = st.size.split('x');
+    [live, livebat].forEach(x => { x.cell.style.width = w + 'px'; x.cell.style.height = h + 'px'; });
+    document.querySelectorAll('[data-k]').forEach(b => b.classList.toggle('active', st[b.dataset.k] === b.dataset.v));
+  }
+  document.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { st[b.dataset.k] = b.dataset.v; upd(); });
+  upd();
+</script>
+</body>
+</html>
